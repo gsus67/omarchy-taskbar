@@ -931,17 +931,31 @@ Item {
   property var iconIndex: Object.create(null)
   property var pendingIconIndex: Object.create(null)
 
+  function isIconName(value) {
+    return value !== "" && value !== "." && value.indexOf("..") === -1
+      && !/[^A-Za-z0-9._+-]/.test(value)
+  }
+
+  function defaultIconSource() {
+    return Quickshell.iconPath("application-x-executable", true)
+  }
+
+  // Resolve an icon candidate. AppButton checks local files before either of
+  // its images uses the candidate.
   function iconSource(icon) {
     var value = String(icon || "")
-    if (value.length === 0) return Quickshell.iconPath("application-x-executable", true)
-    if (value.indexOf("file://") === 0 || value.indexOf("image://") === 0) return value
+    if (value.indexOf("file://") === 0) return value
     if (value.charAt(0) === "/") return Util.fileUrl(value)
+    var provider = "image://icon/"
+    if (value.indexOf(provider) === 0) value = value.slice(provider.length)
+    if (value === "" || value === "." || value === ".." || /[\/\\%?#\x00-\x1f\x7f]/.test(value))
+      return root.defaultIconSource()
     // Prefer app/device icons: a themed lookup can pick an action such as zoom.
     var found = root.iconIndex[value]
     if (found) return Util.fileUrl(found)
     var themed = Quickshell.iconPath(value, true)
     if (themed.length > 0) return themed
-    return Quickshell.iconPath("application-x-executable", true)
+    return root.defaultIconSource()
   }
 
   function iconFor(app) {
@@ -949,10 +963,61 @@ Item {
     if (typeof custom === "string" && custom !== "") return Util.fileUrl(custom)
     var found = root.fallbacks[app.lookup]
     // A pinned program path: its file name ("/usr/bin/foot" → "foot").
-    var own = app.appId !== "" ? app.appId.toLowerCase() : String(app.exe || "").split("/").pop()
+    var own = app.appId !== "" ? app.appId : String(app.exe || "").split("/").pop()
+    // Window metadata can name a theme icon. Validate before lowercasing.
+    if (!root.isIconName(own)) own = ""
+    else if (app.appId !== "") own = own.toLowerCase()
     var name = app.entry && app.entry.icon ? app.entry.icon : (found && found.icon) || own
     if (!app.entry && app.lookup !== "") Qt.callLater(root.lookupIcon, app.lookup)
     return root.iconSource(name)
+  }
+
+  component CheckedIconSource: Process {
+    id: iconCheck
+
+    required property string candidate
+    readonly property string path: root.droppedPath(candidate)
+    readonly property url source: candidate.indexOf("file://") !== 0 ? candidate
+      : path !== "" && approvedPath === path ? Util.fileUrl(path) : root.defaultIconSource()
+    property string checkingPath: ""
+    property string approvedPath: ""
+    property bool retryUsed: false
+    readonly property Timer retryTimer: Timer {
+      interval: 250
+      onTriggered: Qt.callLater(iconCheck.checkPath)
+    }
+
+    // Stat the decoded path in a child process without opening the file.
+    command: ["timeout", "2", "test", "-f", checkingPath]
+
+    function checkPath() {
+      if (running || retryTimer.running || path === "") return
+      checkingPath = path
+      running = true
+    }
+
+    onPathChanged: {
+      if (path !== approvedPath) approvedPath = ""
+      retryTimer.stop()
+      retryUsed = false
+      Qt.callLater(iconCheck.checkPath)
+    }
+    Component.onCompleted: Qt.callLater(iconCheck.checkPath)
+    onExited: function(exitCode, exitStatus) {
+      // A negative test result invalidates the approval even after the path changes.
+      if (exitCode === 1 && exitStatus === 0 && approvedPath === checkingPath)
+        approvedPath = ""
+      if (checkingPath !== path) {
+        Qt.callLater(iconCheck.checkPath)
+      } else if (exitCode === 0 && exitStatus === 0) {
+        approvedPath = checkingPath
+      } else if (!retryUsed) {
+        retryUsed = true
+        retryTimer.start()
+      } else if (approvedPath === checkingPath) {
+        approvedPath = ""
+      }
+    }
   }
 
   function refreshIcons() {
@@ -1694,6 +1759,11 @@ Item {
 
     Component.onDestruction: if (bar.barDragSource === button) bar.clearBarDrag()
 
+    CheckedIconSource {
+      id: appIcon
+      candidate: root.iconFor(button.app)
+    }
+
     BorderSurface {
       visible: button.dragSource
       anchors.fill: parent
@@ -1725,7 +1795,8 @@ Item {
         height: root.iconSize
         sourceSize.width: root.iconSize * 2
         sourceSize.height: root.iconSize * 2
-        source: root.iconFor(button.app)
+        source: appIcon.source
+        asynchronous: true
         fillMode: Image.PreserveAspectFit
         smooth: true
         mipmap: true
@@ -1857,7 +1928,7 @@ Item {
               required property var modelData
               toplevel: modelData
               capture: windowList.visible
-              icon: root.iconFor(button.app)
+              icon: appIcon.source
               title: modelData.title || button.label
               workspace: windowList.visible ? root.workspaceOf(modelData) : ""
               current: modelData.activated
@@ -2049,6 +2120,7 @@ Item {
         height: width
         visible: !(thumbLoader.item && thumbLoader.item.hasContent)
         source: windowRow.icon
+        asynchronous: true
         sourceSize.width: width * 2
         sourceSize.height: height * 2
         fillMode: Image.PreserveAspectFit

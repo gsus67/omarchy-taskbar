@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restrict window app IDs to icon names and check that local icon paths point to regular files before loading them.
+
 ## v1.0.1 — 2026-11-05
 
 ### Fixes

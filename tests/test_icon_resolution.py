@@ -29,14 +29,15 @@ class IconResolutionTest(unittest.TestCase):
     def test_resolver_uses_omarchy_order_and_encoded_file_urls(self):
         resolver = function("iconSource")
         steps = [
-            'if (value.length === 0) return Quickshell.iconPath("application-x-executable", true)',
-            'if (value.indexOf("file://") === 0 || value.indexOf("image://") === 0) return value',
+            'if (value.indexOf("file://") === 0) return value',
             'if (value.charAt(0) === "/") return Util.fileUrl(value)',
+            'var provider = "image://icon/"',
+            'return root.defaultIconSource()',
             'var found = root.iconIndex[value]',
             'if (found) return Util.fileUrl(found)',
             'var themed = Quickshell.iconPath(value, true)',
             'if (themed.length > 0) return themed',
-            'return Quickshell.iconPath("application-x-executable", true)',
+            'return root.defaultIconSource()',
         ]
         # Find each step after the preceding one (the generic fallback occurs twice).
         offset = 0
@@ -54,7 +55,7 @@ class IconResolutionTest(unittest.TestCase):
         self.assertIn('if (!app.entry && app.lookup !== "") Qt.callLater(root.lookupIcon, app.lookup)', resolver)
         self.assertIn('return root.iconSource(name)', resolver)
         self.assertNotIn('Quickshell.iconPath', resolver)
-        self.assertIn('app.appId.toLowerCase()', resolver)
+        self.assertIn('own.toLowerCase()', resolver)
         self.assertIn('String(app.exe || "").split("/").pop()', resolver)
 
     def test_index_keeps_first_basename_and_swaps_only_after_scan(self):

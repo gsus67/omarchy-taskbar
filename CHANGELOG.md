@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.0.2 — 2026-12-04
+
+### Fixes
+
+- Restrict window app IDs to icon names and check that local icon paths point to regular files before loading them (#52, omacom/omarchy-plugin-marketplace#13957).
+
 ## v1.0.1 — 2026-11-05
 
 ### Fixes
